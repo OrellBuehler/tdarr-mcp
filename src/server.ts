@@ -13,7 +13,7 @@ import { registerAutomationTools } from "./tools/automations.js";
 import { registerDbTools } from "./tools/db.js";
 
 export function createServer(client: TdarrClient, allowDestructive = false): McpServer {
-  const server = new McpServer({ name: "tdarr-mcp", version: "0.2.0" });
+  const server = new McpServer({ name: "tdarr-mcp", version: "0.2.1" });
   registerSystemTools(server, client, allowDestructive);
   registerNodeTools(server, client, allowDestructive);
   registerLibraryTools(server, client, allowDestructive);
