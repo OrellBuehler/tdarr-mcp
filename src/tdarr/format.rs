@@ -135,7 +135,7 @@ pub fn prop<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-pub fn non_null<'a>(v: Option<&'a Value>) -> Option<&'a Value> {
+pub fn non_null(v: Option<&Value>) -> Option<&Value> {
     v.filter(|v| !v.is_null())
 }
 
