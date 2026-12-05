@@ -6,58 +6,71 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A STDIO MCP server that exposes the [Tdarr](https://home.tdarr.io/) Server API as tools for AI
 agents — libraries, files, nodes and workers, plugins and flows, job reports, statistics, backups
-and automations. Published to npm as `@orellbuehler/tdarr-mcp` and run via `npx`; the compiled
-`dist/index.js` is the `bin` entry. See `README.md` for the tool catalog and env-var reference.
+and automations. A Rust crate (ported from TypeScript in 0.3.0) that builds the binary `tdarr-mcp`.
+It is distributed three ways: GitHub Release assets, `cargo install --git`, and the npm package
+`@orellbuehler/tdarr-mcp`, which bundles the prebuilt binaries for five platforms behind a tiny Node
+launcher (`bin/tdarr-mcp.js`). See `README.md` for the tool catalog and env-var reference.
 
 ## Commands
 
 ```bash
-npm run build         # tsc -> dist/
-npm test              # vitest run (all tests)
-npm run test:watch    # vitest watch
-npm run lint          # eslint src
-npm run typecheck     # tsc --noEmit
-npm run format        # prettier --write .
-npm run format:check  # prettier --check . (what CI runs)
+cargo build --release                        # target/release/tdarr-mcp
+cargo test                                   # all unit and integration tests
+cargo fmt --check                            # cargo fmt to fix
+cargo clippy --all-targets -- -D warnings
+scripts/check-npm-package.sh                 # needs binaries/linux-x64/tdarr-mcp (see below)
 ```
 
 Run a single test file or pattern:
 
 ```bash
-npx vitest run src/__tests__/files.test.ts
-npx vitest run -t "scan_library resolves the library folder"
+cargo test --test files
+cargo test --test files query_table_rejects
 ```
 
-CI (`.github/workflows/ci.yml`) runs `format:check`, `lint`, `typecheck`, and `test` in that order —
-all must pass. The same four gates run locally on every commit via
-[prek](https://github.com/j178/prek) pre-commit hooks (`.pre-commit-config.yaml`); run `prek install`
-once per clone to enable them.
+CI (`.github/workflows/ci.yml`) runs fmt, clippy, test, a build of all five targets (`build.yml`, a
+reusable workflow also used by `publish.yml`) and `scripts/check-npm-package.sh`. The same three
+local gates run on every commit via [prek](https://github.com/j178/prek) hooks
+(`.pre-commit-config.yaml`); run `prek install` once per clone.
+
+`scripts/check-npm-package.sh` packs the npm package, installs it into a scratch project and sends an
+`initialize` request through the launcher. Copy a release build to `binaries/linux-x64/tdarr-mcp`
+first and delete `binaries/` afterwards (it is gitignored). The package version must equal the
+`Cargo.toml` version.
+
+## Disk hygiene
+
+`target/` grows to several GB. When work in this repo is finished, run `cargo clean`, and remove any
+temporary worktrees (`git worktree remove`).
 
 ## Architecture
 
-Request flow: `index.ts` reads config, builds the server via `server.ts:createServer(client,
-allowDestructive)`, and connects it over stdio. Every tool calls `client.get`, `client.post` or `client.cruddb`.
+Request flow: `main.rs` reads `Config::from_env()`, builds a `Ctx` (the `TdarrClient` plus the
+destructive flag), builds the server with `server.rs` and serves it over stdio with `rmcp`.
 
-- **`src/index.ts`** — entry point. Stdio transport only (single-user).
-- **`src/config.ts`** — reads env at import time and **exits the process** if `TDARR_URL`/
-  `TDARR_SERVER` is missing. `TDARR_API_KEY` is optional: Tdarr only requires it when the server runs
-  with `auth` enabled. Normalizes the base URL and exports `client` and `config` (including
-  `allowDestructive` from `TDARR_ALLOW_DESTRUCTIVE`, truthy for `true`/`1`).
-- **`src/tdarr/client.ts`** — `TdarrClient`, a thin `fetch` wrapper. Auth is the `x-api-key` header,
-  omitted entirely when no key is set. `fetch()` returns parsed JSON, falling back to text; an empty
-  body becomes `{ success: true }`. Every request sets `redirect: "error"` so the API key is never
-  forwarded to another origin. Throws on non-2xx with the response body in the message. Default
-  timeout is 60s, because scans and backups are slow. `cruddb()` wraps `/api/v2/cruddb` and drops
-  absent optional fields.
-- **`src/tdarr/format.ts`** — shared helpers: `buildQS`, `ok`/`err` (MCP content envelopes; `ok`
-  passes strings through unquoted), `pruneUndefined`, `tail` (log tailing), and the `summarizeFile`/
-  `summarizeLibrary`/`summarizeNode`/`summarizeNodes`/`summarizeList` shapers.
-- **`src/tools/*.ts`** — each exports a `register*Tools(server, client)` function that `server.ts`
-  calls. Groups: `system`, `nodes`, `libraries`, `files`, `stats`, `plugins`, `flows`, `reports`,
-  `backups`, `automations`, `db`. The groups with gated tools (`system`, `nodes`, `libraries`,
-  `files`, `plugins`, `reports`, `backups`) take a third `allowDestructive` argument.
-- **`src/tools/shared.ts`** — the MCP tool annotation presets: `READ`, `WRITE`, `IDEMPOTENT`,
-  `DESTRUCTIVE`. Reuse these instead of writing annotation objects inline.
+- **`src/main.rs`** — entry point. Prints the config error to stderr and exits 1 when `TDARR_URL`/
+  `TDARR_SERVER` is missing. Stdio transport only (single-user).
+- **`src/config.rs`** — reads env. `TDARR_API_KEY` is optional: Tdarr only requires it when the
+  server runs with `auth` enabled. Normalizes the base URL; `allow_destructive` comes from
+  `TDARR_ALLOW_DESTRUCTIVE`, truthy for `true`/`1`.
+- **`src/tdarr/client.rs`** — `TdarrClient`, a thin `reqwest` wrapper. Auth is the `x-api-key`
+  header, omitted entirely when no key is set. Responses are parsed as JSON, falling back to text; an
+  empty body becomes `{ success: true }`. Redirects are never followed so the API key is never
+  forwarded to another origin. Errors on non-2xx carry the response body. Default timeout is 60s,
+  because scans and backups are slow. `cruddb()` wraps `/api/v2/cruddb` and drops absent optional
+  fields.
+- **`src/tdarr/format.rs`** — shared helpers: JS-style JSON number formatting (output must match the
+  former Node server byte for byte), `encode_uri_component`, log tailing, and the `summarize_*`
+  shapers for files, libraries, flows, nodes and lists.
+- **`src/schema.rs`** — a small schema DSL that emits the JSON Schema for `tools/list`, validates
+  arguments and reproduces the validation error texts of the former zod-based server.
+- **`src/registry.rs`** — `Registry` collects tools (name, description, schema, annotation, handler)
+  and `Ctx`. The annotation presets are `Ann::Read`, `Write`, `Idempotent`, `Destructive`; reuse
+  them instead of writing annotation objects.
+- **`src/server.rs`** — `build_registry` registers the groups in a fixed order (tool order is part
+  of the public contract) and `TdarrServer` adapts the registry to `rmcp`.
+- **`src/tools/*.rs`** — each module exposes `pub fn register(registry)`. Groups: `system`, `nodes`,
+  `libraries`, `files`, `stats`, `plugins`, `flows`, `reports`, `backups`, `automations`, `db`.
 
 ### Tdarr API shape
 
@@ -69,33 +82,28 @@ allowDestructive)`, and connects it over stdio. Every tool calls `client.get`, `
   mapping is visible in one place.
 - **Several collections are only reachable through `/api/v2/cruddb`** — libraries, flows and
   automations have no dedicated read endpoint, so `list_libraries`, `list_flows` and
-  `list_automations` all go through `client.cruddb`.
+  `list_automations` all go through `TdarrClient::cruddb`.
 - **Tdarr's file tables are positional**: `table1` transcode queue, `table2` transcode success,
   `table3` transcode error, `table4` health check queue, `table5` health check success, `table6`
   health check error. Say so in the description whenever a tool takes a table name.
 - **`tdarr-api.json` is the reference spec** — consult it when adding tools. It documents paths and
   request bodies but leaves several enum-ish values undocumented (the `client/{clientType}` segment,
   `set-all-status` modes, schedule block identifiers, plugin type filters). Those are typed as free
-  strings with a description saying they follow the Tdarr UI, rather than a guessed `z.enum`.
+  strings with a description saying they follow the Tdarr UI, rather than a guessed enum.
 
 ## Conventions
 
-- **ESM with Node16 module resolution: all relative imports must end in `.js`** (e.g.
-  `import { ok } from "../tdarr/format.js"`), even though the source is `.ts`.
-- **Tool handler shape:** `server.tool(name, description, zodShape, annotations, async (args) => {
-try { return ok(await client.post(...)); } catch (e) { return err(e); } })`. The third argument is a
-  raw Zod shape object (`{}` when there are no params), the fourth one of the presets from
-  `tools/shared.ts`. Match this try/catch-`ok`/`err` style exactly.
-- **Every tool has annotations.** `READ` for anything that only reads, `WRITE` for reversible
-  changes, `IDEMPOTENT` for reversible changes that are safe to repeat, `DESTRUCTIVE` for everything
-  behind the gate. `server.test.ts` fails on a tool without them, and on a `DESTRUCTIVE` tool
+- **Tool shape:** `registry.tool(name, description, schema, Ann::X, handler)`. A handler returns the
+  text of the result or an error; the registry wraps both in the MCP content envelope.
+- **Every tool has annotations.** `Ann::Read` for anything that only reads, `Write` for reversible
+  changes, `Idempotent` for reversible changes that are safe to repeat, `Destructive` for everything
+  behind the gate. `tests/server.rs` fails on a tool without them, and on a `Destructive` tool
   registered above the gate.
-- **Destructive tools are opt-in.** Implemented as an early `if (!allowDestructive) return;` in the
-  register function, with the gated tools after it, so the gating is one obvious line rather than a
-  per-tool condition. Any new tool that deletes data, interrupts work, writes or distributes plugin
-  code, or executes something on the host goes below that line.
-- **zod 4:** `z.record` needs a key schema — `z.record(z.string(), z.unknown())`.
-- **Argument validation the Zod shape cannot express returns `err(...)` before any request** — see
+- **Destructive tools are opt-in.** Implemented as an early `if !ctx.allow_destructive { return; }`
+  in the `register` function, with the gated tools after it, so the gating is one obvious line rather
+  than a per-tool condition. Any new tool that deletes data, interrupts work, writes or distributes
+  plugin code, or executes something on the host goes below that line.
+- **Argument validation the schema cannot express returns an error result before any request** — see
   `manage_library_plugin` requiring `source`+`index` for `add`, and `query_database` requiring
   `doc_id` for `getById`.
 - **List tools summarize by default and take a `detailed` flag** for the raw records. Tdarr file
@@ -112,7 +120,7 @@ Deliberately excluded — don't add these:
 
 - **User and API key management.** `/api/v2/admin/register`, `/api/v2/admin/reset-password`,
   `/api/v2/public/auth/*` and the `UsersJSONDB`/`ApiKeysJSONDB` collections are off limits;
-  `query_database`'s collection enum excludes them and `server.test.ts` asserts that.
+  `query_database`'s collection enum excludes them and `tests/server.rs` asserts that.
 - **Node↔server protocol endpoints.** `get-new-task`, `item-proc-end`, `update-node-relay`,
   `poll-worker-limits`, `log-job-report`, `read-plugin`, `download-plugins`, `nodes/version-check`,
   `file/upload`, `file/download` are how Tdarr's own nodes talk to the server. An agent calling them
@@ -143,9 +151,9 @@ Two tools are registered either way and change behaviour with the flag:
 
 - **`query_table` is read-only by default.** `/api/v2/client/{clientType}` also bulk-writes
   (`opts.setAll` + `opts.updatedObj`, `opts.applyToAllStaged` + `opts.verdict`), so without the flag
-  the handler only accepts the `READ_OPTS` allowlist in `tools/files.ts` and rejects every other
+  the tool only accepts the `READ_OPTS` allowlist in `tools/files.rs` and rejects every other
   `opts` key before sending anything. It is an allowlist on purpose — the endpoint is undocumented.
-- **`check_for_update` only checks by default** — `download_update`/`apply_update` return `err(...)`.
+- **`check_for_update` only checks by default** — `download_update`/`apply_update` return an error result.
 
 Ordinary reversible writes stay ungated: scans, requeues, schedules, plugin stacks, codec lists,
 worker limits, `update_node`, `cancel_worker_item`, `bulk_update_files`, `create_backup`,
@@ -153,15 +161,14 @@ worker limits, `update_node`, `cancel_worker_item`, `bulk_update_files`, `create
 
 ## Tests
 
-Tests live in `src/__tests__/*.test.ts`. `helpers.ts` there is shared scaffolding, not a test file:
-`collect(registerXTools, allowDestructive = true)` passes a fake `{ tool: (name, desc, schema,
-annotations, handler) => ... }` server to a group and returns its handlers, schemas, descriptions and
-annotations; `mockJson`/`mockText`/`mockError` build
-`fetch` responses; `bodyOf`/`urlOf`/`jsonOf` read back what a handler sent and returned. Tool tests
-stub global `fetch` and assert the exact request path and body — that mapping from snake_case
-arguments to Tdarr's field names is the thing most likely to break. `config.ts` reads env at import
-time and exits if it's missing, so `config.test.ts` `vi.stubEnv(...)` then dynamically `import()`s it.
+Integration tests live in `tests/*.rs` (one file per tool group, plus `client.rs` and `server.rs`);
+`tests/common/mod.rs` is shared scaffolding. They run a tool group against a `wiremock` upstream:
+`default_env(register)` / `env(register, destructive)` build the environment, `e.script(...)` queues
+replies (`json_reply`, `text_reply`, `error_reply`), `e.call(name, args)` invokes a tool and
+`e.url(i)`/`e.body(i)`/`e.method(i)` read back what was sent. Tool tests assert the exact request path
+and body — that mapping from snake_case arguments to Tdarr's field names is the thing most likely to
+break. Unit tests for config and formatting sit next to the code.
 
-`server.test.ts` asserts the **exact list of registered tool names** per group when
-`allowDestructive` is false, and the exact list the flag adds, so a new destructive tool added above
-the gate fails the test. Update both lists when adding a tool.
+`tests/server.rs` asserts the **exact list of registered tool names** per group when destructive
+tools are off, and the exact list the flag adds, so a new destructive tool added above the gate
+fails the test. Update both lists when adding a tool.
