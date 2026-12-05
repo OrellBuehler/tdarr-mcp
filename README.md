@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@orellbuehler/tdarr-mcp.svg)](https://www.npmjs.com/package/@orellbuehler/tdarr-mcp)
 [![npm downloads](https://img.shields.io/npm/dm/@orellbuehler/tdarr-mcp.svg)](https://www.npmjs.com/package/@orellbuehler/tdarr-mcp)
 [![CI](https://github.com/OrellBuehler/tdarr-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/OrellBuehler/tdarr-mcp/actions/workflows/ci.yml)
-[![node](https://img.shields.io/node/v/@orellbuehler/tdarr-mcp.svg)](https://nodejs.org)
+[![release](https://img.shields.io/github/v/release/OrellBuehler/tdarr-mcp)](https://github.com/OrellBuehler/tdarr-mcp/releases)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that puts your
@@ -23,7 +23,7 @@ Point Claude (or any MCP client) at it and the agent can:
 - **Report on the numbers** — space saved by library, node or plugin; success and error rates over
   time; codec, container and resolution breakdowns.
 
-85 tools (63 by default, 22 more behind an explicit opt-in), zero install (`npx`), works with
+85 tools (63 by default, 22 more behind an explicit opt-in), a single native binary (via `npx`, a release download or `cargo install`), works with
 Claude Code, Claude Desktop, Cursor, and any other MCP client.
 
 ## Example prompts
@@ -45,9 +45,11 @@ Claude Code, Claude Desktop, Cursor, and any other MCP client.
 
 ## Install
 
-The package is published as
-[`@orellbuehler/tdarr-mcp`](https://www.npmjs.com/package/@orellbuehler/tdarr-mcp) and runs directly
-with `npx` — no clone or build needed:
+The server is a single native binary. Pick one of three ways to get it.
+
+**npx** (needs Node 18 or newer; the npm package
+[`@orellbuehler/tdarr-mcp`](https://www.npmjs.com/package/@orellbuehler/tdarr-mcp) bundles the
+binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
 
 ```bash
 claude mcp add tdarr \
@@ -56,9 +58,31 @@ claude mcp add tdarr \
   -- npx -y @orellbuehler/tdarr-mcp
 ```
 
+**Prebuilt binary:** download `tdarr-mcp-<platform>-<arch>` (`.exe` on Windows) from the
+[GitHub Releases](https://github.com/OrellBuehler/tdarr-mcp/releases) page, check it against
+`SHA256SUMS`, make it executable (`chmod +x`) and register the path:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+chmod +x tdarr-mcp-linux-x64
+
+claude mcp add tdarr \
+  --env TDARR_URL=http://tdarr.local:8265 \
+  --env TDARR_API_KEY=tapi_your_api_key \
+  -- /path/to/tdarr-mcp-linux-x64
+```
+
+**From source** (needs a current stable Rust toolchain, edition 2024):
+
+```bash
+cargo install --git https://github.com/OrellBuehler/tdarr-mcp
+```
+
+This puts `tdarr-mcp` in `~/.cargo/bin`.
+
 See [Usage with Claude Code](#usage-with-claude-code) for the equivalent JSON config. For any other
-MCP client, run the package directly — `npx -y @orellbuehler/tdarr-mcp` with `TDARR_URL` set in the
-environment. Requires Node.js 22+.
+MCP client, run the binary (or `npx -y @orellbuehler/tdarr-mcp`) with `TDARR_URL` set in the
+environment.
 
 ## Getting an API key
 
@@ -120,8 +144,12 @@ client can ask for confirmation on the ones that change something.
 ### Upgrading from 0.1.x
 
 **Breaking:** the 22 tools above disappear until you add `TDARR_ALLOW_DESTRUCTIVE=true` to the
-server's environment, and `query_table` / `check_for_update` lose their write paths. Node.js 22 or
-newer is now required.
+server's environment, and `query_table` / `check_for_update` lose their write paths.
+
+### Upgrading from 0.2.x
+
+The server is now a native Rust binary with the same tools, schemas and behaviour. The `npx`
+command is unchanged and now only needs Node 18 as a launcher; nothing else changes for clients.
 
 ## Usage with Claude Code
 
@@ -142,8 +170,7 @@ Add the server to `~/.claude/settings.json` (or a project `.mcp.json`):
 }
 ```
 
-If you built from source instead, use `"command": "node"` with
-`"args": ["/path/to/tdarr-mcp/dist/index.js"]`. Restart Claude Code and the tools are available
+With a downloaded or self-built binary, use `"command": "/path/to/tdarr-mcp"` and drop `"args"`. Restart Claude Code and the tools are available
 immediately. Verify with `claude mcp list` (should show `tdarr ✓ connected`) or `/mcp` inside a
 session.
 
@@ -316,12 +343,11 @@ registered with `TDARR_ALLOW_DESTRUCTIVE=true`.
 ## Development
 
 ```bash
-npm install
-npm run build         # tsc -> dist/
-npm test              # vitest run
-npm run lint          # eslint src
-npm run typecheck     # tsc --noEmit
-npm run format        # prettier --write .
+cargo build --release                        # target/release/tdarr-mcp
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+scripts/check-npm-package.sh                 # needs binaries/linux-x64/tdarr-mcp
 ```
 
 `tdarr-api.json` in the repo root is the Tdarr Swagger spec this server is built against; a live
