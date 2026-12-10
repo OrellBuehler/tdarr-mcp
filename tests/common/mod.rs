@@ -76,7 +76,23 @@ impl Env {
     }
 
     pub async fn call(&self, name: &str, args: Value) -> Outcome {
-        self.registry.call(name, args.as_object().cloned()).await
+        let Some(log) = std::env::var_os("TDARR_ENDPOINT_LOG") else {
+            return self.registry.call(name, args.as_object().cloned()).await;
+        };
+        let before = self.requests().await.len();
+        let outcome = self.registry.call(name, args.as_object().cloned()).await;
+        let mut lines = String::new();
+        for r in &self.requests().await[before..] {
+            let query = r.url.query().unwrap_or("");
+            let body = std::str::from_utf8(&r.body)
+                .ok()
+                .and_then(|b| serde_json::from_str::<Value>(b).ok())
+                .map(|v| v.to_string())
+                .unwrap_or_default();
+            lines += &format!("{name}\t{}\t{}\t{query}\t{body}\n", r.method, r.url.path());
+        }
+        append(&log, &lines);
+        outcome
     }
 
     pub async fn requests(&self) -> Vec<Request> {
@@ -110,4 +126,25 @@ impl Env {
 
 pub fn parsed(outcome: &Outcome) -> Value {
     serde_json::from_str(&outcome.text).unwrap_or(json!(null))
+}
+
+fn append(log: &std::ffi::OsStr, lines: &str) {
+    use std::io::Write;
+    if let Some(dir) = std::path::Path::new(log).parent() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap()
+        .write_all(lines.as_bytes())
+        .unwrap();
+}
+
+pub fn log_tools(names: &[String]) {
+    if let Some(log) = std::env::var_os("TDARR_ENDPOINT_LOG") {
+        let lines: String = names.iter().map(|n| format!("{n}\t\t\t\t\n")).collect();
+        append(&log, &lines);
+    }
 }

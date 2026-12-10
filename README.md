@@ -348,10 +348,13 @@ cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 scripts/check-npm-package.sh                 # needs binaries/linux-x64/tdarr-mcp
+scripts/check-api.sh                         # tool requests vs. the pinned Tdarr API spec
 ```
 
-`tdarr-api.json` in the repo root is the Tdarr Swagger spec this server is built against; a live
-copy is available from your own instance under **Tools → API Docs**.
+`tdarr-openapi.json` in the repo root is the Tdarr OpenAPI spec this server is built against, pinned
+to the Tdarr release in `tdarr-openapi.version`; a live copy is available from your own instance
+under **Tools → API Docs**. A weekly workflow opens an `api-drift` issue when Tdarr ships a new
+release or the API changes; see `CLAUDE.md` for the details.
 
 ## License
 

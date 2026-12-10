@@ -316,3 +316,21 @@ async fn query_table_passes_the_write_capable_opts_through_when_destructive_tool
         .await;
     assert_eq!(e.body(0).await["data"]["opts"], opts);
 }
+
+#[tokio::test]
+async fn create_sample_and_delete_cache_file_wrap_their_path_in_data() {
+    let e = default_env(register).await;
+    e.script(vec![json_reply(json!({})), json_reply(json!({}))])
+        .await;
+    e.call("create_sample", json!({"file_path": "/media/a.mkv"}))
+        .await;
+    e.call("delete_cache_file", json!({"file": "/cache/a.mkv"}))
+        .await;
+    assert_eq!(e.url(0).await, "/api/v2/create-sample");
+    assert_eq!(
+        e.body(0).await,
+        json!({"data": {"filePath": "/media/a.mkv"}})
+    );
+    assert_eq!(e.url(1).await, "/api/v2/delete-cache-file");
+    assert_eq!(e.body(1).await, json!({"data": {"file": "/cache/a.mkv"}}));
+}

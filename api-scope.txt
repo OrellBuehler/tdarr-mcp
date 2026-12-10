@@ -1,0 +1,35 @@
+[out of scope]
+# authentication, users and SSO: the server is reached with an API key
+/api/v2/admin/*
+/api/v2/auth/*
+/api/v2/public/auth/*
+POST /api/v2/auth-status
+# server-to-node protocol and node file transfer
+POST /api/v2/get-new-task
+POST /api/v2/is-server-alive
+POST /api/v2/item-proc-end
+POST /api/v2/log-job-report
+POST /api/v2/nodes/version-check
+POST /api/v2/poll-worker-limits
+POST /api/v2/update-node-relay
+POST /api/v2/read-plugin
+POST /api/v2/stats/space-saved-add
+POST /api/v2/file/download
+POST /api/v2/file/upload
+GET /api/v2/download-plugins
+# debug pages and internals
+GET /api/v2/debug
+GET /api/v2/debug-vars/{type}
+GET /api/v2/rust/db-smoke
+# plain-text download of a report; read_job_report_file already returns the report
+GET /api/v2/job-reports/{jobId}/download
+
+[not covered yet]
+POST /api/v2/stats/query
+POST /api/v2/stats/reset-job-statistics
+POST /api/v2/get-config-history
+POST /api/v2/restore-config-history
+POST /api/v2/file/refresh-track-info
+
+[spec gaps]
+get_dispatch_readiness: GET /api/v2/nodes/ready has no query parameter numberOfNodes
