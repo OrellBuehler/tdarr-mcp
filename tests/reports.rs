@@ -192,3 +192,71 @@ async fn query_database_cannot_reach_the_user_and_api_key_collections_or_write_m
     }
     assert_eq!(e.count().await, 0);
 }
+
+#[tokio::test]
+async fn delete_job_report_sends_the_job_id() {
+    let e = default_env(reports::register).await;
+    e.script(vec![json_reply(json!({}))]).await;
+    e.call("delete_job_report", json!({"job_id": "j1"})).await;
+    assert_eq!(e.url(0).await, "/api/v2/delete-job-report");
+    assert_eq!(e.body(0).await, json!({"data": {"jobId": "j1"}}));
+}
+
+#[tokio::test]
+async fn backup_status_tools_post_without_a_body() {
+    for (tool, path) in [
+        ("get_backup_status", "/api/v2/get-backup-status"),
+        ("reset_backup_status", "/api/v2/reset-backup-status"),
+    ] {
+        let e = default_env(backups::register).await;
+        e.script(vec![json_reply(json!({}))]).await;
+        e.call(tool, json!({})).await;
+        assert_eq!(e.url(0).await, path, "{tool}");
+        assert_eq!(e.method(0).await, "POST", "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn get_automation_reads_one_config_through_cruddb() {
+    let e = default_env(automations::register).await;
+    e.script(vec![json_reply(json!({"_id": "a1"}))]).await;
+    e.call("get_automation", json!({"config_id": "a1"})).await;
+    assert_eq!(e.url(0).await, "/api/v2/cruddb");
+    let body = e.body(0).await;
+    assert_eq!(body["data"]["mode"], "getById");
+    assert_eq!(body["data"]["docID"], "a1");
+}
+
+#[tokio::test]
+async fn stats_tools_pass_their_filters_in_data() {
+    let e = default_env(stats::register).await;
+    e.script(vec![
+        json_reply(json!({})),
+        json_reply(json!({})),
+        json_reply(json!({})),
+        json_reply(json!({})),
+    ])
+    .await;
+    e.call("get_resource_history", json!({"timeframe": "1h"}))
+        .await;
+    e.call("get_stream_stats", json!({"library_id": "lib1"}))
+        .await;
+    e.call("get_worker_history", json!({"timeframe": "1h"}))
+        .await;
+    e.call(
+        "get_worker_verdict_history",
+        json!({"timeframe": "1h", "library_id": "lib1", "node_id": "n1", "worker_type": "transcodecpu"}),
+    )
+    .await;
+    assert_eq!(e.url(0).await, "/api/v2/stats/get-res-hist");
+    assert_eq!(e.body(0).await, json!({"data": {"timeframe": "1h"}}));
+    assert_eq!(e.url(1).await, "/api/v2/stats/get-streams");
+    assert_eq!(e.body(1).await, json!({"data": {"libraryId": "lib1"}}));
+    assert_eq!(e.url(2).await, "/api/v2/stats/get-running-worker-hist");
+    assert_eq!(e.body(2).await, json!({"data": {"timeframe": "1h"}}));
+    assert_eq!(e.url(3).await, "/api/v2/stats/get-worker-verdict-hist");
+    assert_eq!(
+        e.body(3).await,
+        json!({"data": {"timeframe": "1h", "libraryId": "lib1", "nodeId": "n1", "workerType": "transcodecpu"}})
+    );
+}

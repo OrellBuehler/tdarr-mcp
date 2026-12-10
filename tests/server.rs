@@ -141,6 +141,13 @@ fn registers_every_tool_group_without_throwing() {
 }
 
 #[test]
+fn lists_every_tool_for_the_api_contract_check() {
+    let names: Vec<String> = full(true).names().into_iter().map(String::from).collect();
+    assert!(names.len() > 50);
+    log_tools(&names);
+}
+
+#[test]
 fn has_no_duplicate_tool_names_across_groups() {
     let mut seen = std::collections::HashSet::new();
     let mut duplicates = Vec::new();

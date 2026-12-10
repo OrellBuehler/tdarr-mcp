@@ -161,3 +161,21 @@ async fn does_not_register_run_help_command_or_the_restart_tools_by_default() {
         assert!(!names.contains(&name), "{name}");
     }
 }
+
+#[tokio::test]
+async fn post_only_system_tools_hit_their_endpoints() {
+    for (tool, path) in [
+        ("get_server_time", "/api/v2/get-time-now"),
+        ("get_db_statuses", "/api/v2/get-db-statuses"),
+        ("get_process_info", "/api/v2/get-process-info"),
+        ("get_performance_stats", "/api/v2/performance-stats"),
+        ("get_package_index", "/api/v2/updater/package-index"),
+        ("relaunch_server", "/api/v2/updater/relaunch"),
+    ] {
+        let e = default_env(register).await;
+        e.script(vec![json_reply(json!({"ok": true}))]).await;
+        e.call(tool, json!({})).await;
+        assert_eq!(e.url(0).await, path, "{tool}");
+        assert_eq!(e.method(0).await, "POST", "{tool}");
+    }
+}

@@ -19,6 +19,7 @@ cargo test                                   # all unit and integration tests
 cargo fmt --check                            # cargo fmt to fix
 cargo clippy --all-targets -- -D warnings
 scripts/check-npm-package.sh                 # needs binaries/linux-x64/tdarr-mcp (see below)
+scripts/check-api.sh                         # API contract check against tdarr-openapi.json (see below)
 ```
 
 Run a single test file or pattern:
@@ -76,7 +77,7 @@ destructive flag), builds the server with `server.rs` and serves it over stdio w
 
 - **Almost every POST body is wrapped in a `data` envelope** — `{ data: { dbID, mode, ... } }`. The
   few that are not (`/api/v2/updater/check`, `/api/v2/public/auth/*`) take the fields at the top
-  level. Follow `tdarr-api.json` rather than guessing.
+  level. Follow `tdarr-openapi.json` rather than guessing.
 - **The API uses `dbID`/`DB` for a library ID and `_id` for a file's full path.** Tool arguments are
   snake_case (`library_id`, `file_id`) and the handler maps them onto the API's own names, so the
   mapping is visible in one place.
@@ -86,10 +87,45 @@ destructive flag), builds the server with `server.rs` and serves it over stdio w
 - **Tdarr's file tables are positional**: `table1` transcode queue, `table2` transcode success,
   `table3` transcode error, `table4` health check queue, `table5` health check success, `table6`
   health check error. Say so in the description whenever a tool takes a table name.
-- **`tdarr-api.json` is the reference spec** — consult it when adding tools. It documents paths and
+- **`tdarr-openapi.json` is the reference spec** (OpenAPI 3, pinned to the Tdarr release in `tdarr-openapi.version`) — consult it when adding tools. It documents paths and
   request bodies but leaves several enum-ish values undocumented (the `client/{clientType}` segment,
   `set-all-status` modes, schedule block identifiers, plugin type filters). Those are typed as free
   strings with a description saying they follow the Tdarr UI, rather than a guessed enum.
+
+## API coverage and drift
+
+- **Where the spec comes from.** Tdarr is mostly closed source and publishes no spec file: the docs
+  site only links a ReadMe reference that is an incomplete subset (65 of 125 operations, no version).
+  The complete one is what the server itself serves: Tdarr Server answers
+  `GET /api/v2/public/api-docs/json` with an OpenAPI 3 document (it is the **Tools → API Docs** page
+  of the UI), generated from its route schemas, so it has paths, methods, auth and request body
+  schemas (required fields, enums). It has no response schemas to speak of and no `info.version`
+  (always `2`), so the version is the Tdarr release: `tdarr-openapi.version` (e.g. `3.12.00`), and
+  `tdarr-openapi.json` is byte-for-byte what the release image `ghcr.io/haveagitgat/tdarr:<version>`
+  serves. `scripts/fetch-spec.sh <version> <out>` starts that image with Docker and downloads it.
+- **Releases** are GitHub releases of `HaveAGitGat/Tdarr` (tag = version, e.g. `3.12.00`, matching
+  the ghcr image tag and `https://storage.tdarr.io/versions.json`, the updater's package index).
+- With `TDARR_ENDPOINT_LOG` set, the test harness (`Env::call`) logs every request a tool makes
+  (method, path, query, body); `tests/server.rs` also logs every registered tool, so a tool no test
+  calls shows up. `scripts/api-contract.py` matches that log against the spec and fails for a request
+  that is not in the spec, a deprecated operation, a query parameter or JSON body the schema does not
+  allow (missing required property, unknown property, wrong type, value outside an enum), a tool no
+  test calls, and a spec operation that has neither a tool nor a line in `api-scope.txt`. CI runs it
+  after the tests, followed by `scripts/check-openapi.sh` (the pinned file is exactly what the pinned
+  release serves, so nobody hand-edits it). Locally run `scripts/check-api.sh`.
+- `api-scope.txt` accounts for every operation without a tool: `[out of scope]` (auth, SSO, the
+  server-to-node protocol, debug pages) and `[not covered yet]` (the backlog; remove a line when a
+  tool covers it). A line is `[METHOD ]path`, `*` matches anything. `[spec gaps]` holds the exact
+  problem lines that are the spec's fault (`numberOfNodes` is read by `/nodes/ready` but not listed).
+  Stale lines fail.
+- Tools that build their path from arguments (`manage_codec_exclusion`) need a test per variant, or
+  the other variants count as unused.
+- `api-drift.yml` runs weekly and on demand: it compares the pinned spec with the spec of the latest
+  GitHub release (`scripts/api-drift.py`) and opens or updates the `api-drift` issue when a newer
+  release exists, an operation the tools use changed or was removed, or new operations appeared.
+- To move to a new release: `scripts/update-openapi.sh [version]` (prints what changed for the
+  operations the tools use), then `scripts/check-api.sh`, give every new operation a tool or a line
+  in `api-scope.txt` and adapt the tools whose operations changed.
 
 ## Conventions
 

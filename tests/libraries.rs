@@ -224,6 +224,27 @@ async fn manage_codec_exclusion_builds_the_endpoint_from_action_and_stream() {
 }
 
 #[tokio::test]
+async fn manage_codec_exclusion_reaches_all_six_endpoints() {
+    let e = default_env(register).await;
+    e.script(vec![text_reply("ok"); 6]).await;
+    let mut i = 0;
+    for stream in ["video", "audio"] {
+        for action in ["add", "remove", "update"] {
+            e.call(
+                "manage_codec_exclusion",
+                json!({"library_id": "lib1", "stream": stream, "codec": "aac", "action": action, "status": true}),
+            )
+            .await;
+            assert_eq!(
+                e.url(i).await,
+                format!("/api/v2/{action}-{stream}-codec-exclude")
+            );
+            i += 1;
+        }
+    }
+}
+
+#[tokio::test]
 async fn manage_codec_exclusion_requires_a_status_to_update() {
     let e = default_env(register).await;
     e.script(vec![]).await;
@@ -254,4 +275,43 @@ async fn list_subdirectories_and_verify_folder_exists_send_folder_path() {
         .await;
     assert_eq!(e.url(1).await, "/api/v2/verify-folder-exists");
     assert_eq!(parsed(&res), json!(true));
+}
+
+#[tokio::test]
+async fn scanner_and_schedule_tools_wrap_their_arguments_in_data() {
+    let e = default_env(register).await;
+    e.script(vec![
+        json_reply(json!({})),
+        json_reply(json!({})),
+        json_reply(json!({})),
+        json_reply(json!({})),
+    ])
+    .await;
+    e.call("get_scanner_status", json!({"library_id": "lib1"}))
+        .await;
+    e.call("kill_scanner", json!({"library_id": "lib1"})).await;
+    e.call(
+        "toggle_schedule",
+        json!({"library_id": "lib1", "start": 1, "end": 4, "type": "schedule"}),
+    )
+    .await;
+    e.call(
+        "update_schedule_block",
+        json!({"library_id": "lib1", "block": "0:1", "status": true}),
+    )
+    .await;
+    assert_eq!(e.url(0).await, "/api/v2/get-filescanner-status");
+    assert_eq!(e.body(0).await, json!({"data": {"dbID": "lib1"}}));
+    assert_eq!(e.url(1).await, "/api/v2/kill-file-scanner");
+    assert_eq!(e.body(1).await, json!({"data": {"dbID": "lib1"}}));
+    assert_eq!(e.url(2).await, "/api/v2/toggle-schedule");
+    assert_eq!(
+        e.body(2).await,
+        json!({"data": {"dbID": "lib1", "start": 1, "end": 4, "type": "schedule"}})
+    );
+    assert_eq!(e.url(3).await, "/api/v2/update-schedule-block");
+    assert_eq!(
+        e.body(3).await,
+        json!({"data": {"dbID": "lib1", "ele": "0:1", "status": true}})
+    );
 }
