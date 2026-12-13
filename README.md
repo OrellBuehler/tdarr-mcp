@@ -356,6 +356,13 @@ to the Tdarr release in `tdarr-openapi.version`; a live copy is available from y
 under **Tools → API Docs**. A weekly workflow opens an `api-drift` issue when Tdarr ships a new
 release or the API changes; see `CLAUDE.md` for the details.
 
+### Releasing
+
+Run Actions > Publish > Run workflow with the version (or `gh workflow run publish.yml -f version=X.Y.Z`).
+It builds, publishes to npm, creates the tag and GitHub release, and smoke-tests the published
+package; `dry_run` stops before publishing. The version committed in `Cargo.toml` and `package.json`
+is a `0.0.0` placeholder, stamped at build time by `scripts/set-version.sh`.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
