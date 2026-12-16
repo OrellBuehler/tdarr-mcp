@@ -43,24 +43,88 @@ Claude Code, Claude Desktop, Cursor, and any other MCP client.
 
 > "Take a database backup, then requeue the whole TV library for a health check."
 
+## Why Rust
+
+An MCP client starts its own copy of the server for every session, so what one server process
+costs is paid once per open session. The server was first written in TypeScript for Node.js and is
+now a Rust program that builds to a single native binary. There is no JavaScript runtime to start
+and no `node_modules` to install, so there is less overhead per process.
+
+Measured on the last Node.js release and on the Rust version named in the table:
+
+|                                    | Node.js (0.2.1) | Rust (0.3.1)     |
+| ---------------------------------- | --------------- | ---------------- |
+| Time to `initialize` answer        | 242 ms          | 3 ms             |
+| Resident memory after `tools/list` | 73 MB           | 6 MB             |
+| Installed size                     | 29 MB           | 3.1 MB, one file |
+
+The figures come from one machine (Ryzen 7 5800X3D, Linux x64, Node 22.17) and are the median of 5
+runs. Time to `initialize` answer is the time from process start to the answer to the MCP
+`initialize` request. Memory is the resident set size (RSS) after a `tools/list` request. Both
+versions were started directly, not through `npx`, and the Rust figures are for the code of the
+version named in the table. Other hardware will give other numbers.
+
+These savings apply when the MCP client runs the binary itself. With `npx`, the npm process and a
+small Node launcher stay running next to the server for the whole session, and it takes longer to
+start. For [homeassistant-mcp](https://github.com/OrellBuehler/homeassistant-mcp), a sibling package
+with the same launcher, the total was about 175 MB resident (npm about 125 MB, launcher about
+45 MB, server about 4 MB) and starting took 1 to 2 s. This was not measured for this package.
+
+`npx` is the convenient option: it needs only Node 18 or newer and no Rust toolchain, and
+`npx -y @orellbuehler/tdarr-mcp@latest` picks up new releases. The binary from `cargo install` or a
+release download is the lean one: the client runs it directly and no Node process stays behind.
+
 ## Install
 
-The server is a single native binary. Pick one of three ways to get it.
+The server is a single native binary. All three ways below run the same server; they differ in how
+it is started and updated (see [Why Rust](#why-rust)).
 
-**npx** (needs Node 18 or newer; the npm package
+### npx
+
+Needs Node 18 or newer and no Rust toolchain. The npm package
 [`@orellbuehler/tdarr-mcp`](https://www.npmjs.com/package/@orellbuehler/tdarr-mcp) bundles the
-binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64):
+binaries for Linux x64 and arm64 (static musl), macOS x64 and arm64, and Windows x64 behind a small
+Node launcher.
 
 ```bash
 claude mcp add tdarr \
   --env TDARR_URL=http://tdarr.local:8265 \
   --env TDARR_API_KEY=tapi_your_api_key \
-  -- npx -y @orellbuehler/tdarr-mcp
+  -- npx -y @orellbuehler/tdarr-mcp@latest
 ```
 
-**Prebuilt binary:** download `tdarr-mcp-<platform>-<arch>` (`.exe` on Windows) from the
+`@latest` makes npx pick up new releases; use `@orellbuehler/tdarr-mcp@X.Y.Z` to stay on one
+version.
+
+### cargo install
+
+Needs Rust 1.85 or newer. The package is not on crates.io, so install it from GitHub:
+
+```bash
+cargo install --git https://github.com/OrellBuehler/tdarr-mcp
+```
+
+This builds the current `main` and puts `tdarr-mcp` in `~/.cargo/bin`. Register the binary by its
+absolute path, because an MCP client may not have that directory on its `PATH`:
+
+```bash
+claude mcp add tdarr \
+  --env TDARR_URL=http://tdarr.local:8265 \
+  --env TDARR_API_KEY=tapi_your_api_key \
+  -- "$HOME/.cargo/bin/tdarr-mcp"
+```
+
+To build a release instead of `main`, add `--tag vX.Y.Z`. To update, run the same command again,
+with `--force` if cargo reports that the package is already installed. A build from git can report
+version 0.0.0, because the version is only stamped at release time.
+
+### Prebuilt binary
+
+Download `tdarr-mcp-<platform>` (`.exe` on Windows; platforms are `linux-x64`, `linux-arm64`,
+`darwin-x64`, `darwin-arm64`, `win32-x64`) from the
 [GitHub Releases](https://github.com/OrellBuehler/tdarr-mcp/releases) page, check it against
-`SHA256SUMS`, make it executable (`chmod +x`) and register the path:
+`SHA256SUMS`, make it executable (`chmod +x`) and register its path. Like the `cargo install`
+binary, it runs without Node.
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -72,16 +136,8 @@ claude mcp add tdarr \
   -- /path/to/tdarr-mcp-linux-x64
 ```
 
-**From source** (needs a current stable Rust toolchain, edition 2024):
-
-```bash
-cargo install --git https://github.com/OrellBuehler/tdarr-mcp
-```
-
-This puts `tdarr-mcp` in `~/.cargo/bin`.
-
 See [Usage with Claude Code](#usage-with-claude-code) for the equivalent JSON config. For any other
-MCP client, run the binary (or `npx -y @orellbuehler/tdarr-mcp`) with `TDARR_URL` set in the
+MCP client, run the binary (or `npx -y @orellbuehler/tdarr-mcp@latest`) with `TDARR_URL` set in the
 environment.
 
 ## Getting an API key
@@ -153,14 +209,15 @@ command is unchanged and now only needs Node 18 as a launcher; nothing else chan
 
 ## Usage with Claude Code
 
-Add the server to `~/.claude/settings.json` (or a project `.mcp.json`):
+`claude mcp add` (see [Install](#install)) registers the server for you. The equivalent JSON for a
+project `.mcp.json`, or under `mcpServers` in `~/.claude.json`, with `npx`:
 
 ```json
 {
   "mcpServers": {
     "tdarr": {
       "command": "npx",
-      "args": ["-y", "@orellbuehler/tdarr-mcp"],
+      "args": ["-y", "@orellbuehler/tdarr-mcp@latest"],
       "env": {
         "TDARR_URL": "http://tdarr.local:8265",
         "TDARR_API_KEY": "tapi_your_api_key"
@@ -170,9 +227,25 @@ Add the server to `~/.claude/settings.json` (or a project `.mcp.json`):
 }
 ```
 
-With a downloaded or self-built binary, use `"command": "/path/to/tdarr-mcp"` and drop `"args"`. Restart Claude Code and the tools are available
-immediately. Verify with `claude mcp list` (should show `tdarr ✓ connected`) or `/mcp` inside a
-session.
+With the `cargo install` binary or a download, set `command` to its absolute path and drop `args`:
+
+```json
+{
+  "mcpServers": {
+    "tdarr": {
+      "command": "/home/you/.cargo/bin/tdarr-mcp",
+      "env": {
+        "TDARR_URL": "http://tdarr.local:8265",
+        "TDARR_API_KEY": "tapi_your_api_key"
+      }
+    }
+  }
+}
+```
+
+Restart Claude Code and the tools are available immediately. Verify with `claude mcp list` (should
+show `tdarr ✓ connected`) or `/mcp` inside a session. Claude Desktop uses the same shape in
+`claude_desktop_config.json`.
 
 ## Tools
 
