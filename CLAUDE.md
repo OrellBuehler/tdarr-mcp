@@ -100,10 +100,10 @@ destructive flag), builds the server with `server.rs` and serves it over stdio w
   `GET /api/v2/public/api-docs/json` with an OpenAPI 3 document (it is the **Tools → API Docs** page
   of the UI), generated from its route schemas, so it has paths, methods, auth and request body
   schemas (required fields, enums). It has no response schemas to speak of and no `info.version`
-  (always `2`), so the version is the Tdarr release: `tdarr-openapi.version` (e.g. `3.12.00`), and
+  (always `2`), so the version is the Tdarr release: `tdarr-openapi.version` (e.g. `3.13.00`), and
   `tdarr-openapi.json` is byte-for-byte what the release image `ghcr.io/haveagitgat/tdarr:<version>`
   serves. `scripts/fetch-spec.sh <version> <out>` starts that image with Docker and downloads it.
-- **Releases** are GitHub releases of `HaveAGitGat/Tdarr` (tag = version, e.g. `3.12.00`, matching
+- **Releases** are GitHub releases of `HaveAGitGat/Tdarr` (tag = version, e.g. `3.13.00`, matching
   the ghcr image tag and `https://storage.tdarr.io/versions.json`, the updater's package index).
 - With `TDARR_ENDPOINT_LOG` set, the test harness (`Env::call`) logs every request a tool makes
   (method, path, query, body); `tests/server.rs` also logs every registered tool, so a tool no test
@@ -113,11 +113,11 @@ destructive flag), builds the server with `server.rs` and serves it over stdio w
   test calls, and a spec operation that has neither a tool nor a line in `api-scope.txt`. CI runs it
   after the tests, followed by `scripts/check-openapi.sh` (the pinned file is exactly what the pinned
   release serves, so nobody hand-edits it). Locally run `scripts/check-api.sh`.
-- `api-scope.txt` accounts for every operation without a tool: `[out of scope]` (auth, SSO, the
-  server-to-node protocol, debug pages) and `[not covered yet]` (the backlog; remove a line when a
-  tool covers it). A line is `[METHOD ]path`, `*` matches anything. `[spec gaps]` holds the exact
-  problem lines that are the spec's fault (`numberOfNodes` is read by `/nodes/ready` but not listed).
-  Stale lines fail.
+- `api-scope.txt` accounts for every operation without a tool: `[out of scope]` (auth, SSO, Tdarr's
+  own MCP server, the server-to-node protocol, debug pages) and `[not covered yet]` (the backlog;
+  remove a line when a tool covers it). A line is `[METHOD ]path`, `*` matches anything.
+  `[spec gaps]` holds the exact problem lines that are the spec's fault (`numberOfNodes` is read by
+  `/nodes/ready` but not listed). Stale lines fail.
 - Tools that build their path from arguments (`manage_codec_exclusion`) need a test per variant, or
   the other variants count as unused.
 - `api-drift.yml` runs weekly and on demand: it compares the pinned spec with the spec of the latest
