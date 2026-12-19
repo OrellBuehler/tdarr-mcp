@@ -23,6 +23,9 @@ GET /api/v2/debug-vars/{type}
 GET /api/v2/rust/db-smoke
 # plain-text download of a report; read_job_report_file already returns the report
 GET /api/v2/job-reports/{jobId}/download
+# Tdarr's built-in MCP server and its settings; changing them needs an admin login, not an API key (admin/mcp-settings is under /api/v2/admin/*)
+POST /api/v2/mcp
+GET /api/v2/mcp-settings
 
 [not covered yet]
 POST /api/v2/stats/query
