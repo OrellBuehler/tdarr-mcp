@@ -89,7 +89,7 @@ destructive flag), builds the server with `server.rs` and serves it over stdio w
   health check error. Say so in the description whenever a tool takes a table name.
 - **`tdarr-openapi.json` is the reference spec** (OpenAPI 3, pinned to the Tdarr release in `tdarr-openapi.version`) — consult it when adding tools. It documents paths and
   request bodies but leaves several enum-ish values undocumented (the `client/{clientType}` segment,
-  `set-all-status` modes, schedule block identifiers, plugin type filters). Those are typed as free
+  schedule block identifiers, plugin type filters). Those are typed as free
   strings with a description saying they follow the Tdarr UI, rather than a guessed enum.
 
 ## API coverage and drift

@@ -133,17 +133,39 @@ async fn scan_file_details_defaults_to_exiftool_and_mediainfo_only() {
 #[tokio::test]
 async fn requeue_files_maps_its_arguments_onto_set_all_status() {
     let e = default_env(register).await;
-    e.script(vec![text_reply("ok")]).await;
+    e.script(vec![text_reply("ok"), text_reply("ok")]).await;
     e.call(
         "requeue_files",
-        json!({"library_id": "lib1", "table": "table2", "mode": "transcode", "process_status": "Queued"}),
+        json!({"library_id": "lib1", "table": "table2", "mode": "TranscodeDecisionMaker", "process_status": "Queued"}),
+    )
+    .await;
+    e.call(
+        "requeue_files",
+        json!({"library_id": "lib1", "table": "table5", "mode": "HealthCheck", "process_status": "Queued"}),
     )
     .await;
     assert_eq!(e.url(0).await, "/api/v2/set-all-status");
     assert_eq!(
         e.body(0).await,
-        json!({"data": {"dbID": "lib1", "mode": "transcode", "table": "table2", "processStatus": "Queued"}})
+        json!({"data": {"dbID": "lib1", "mode": "TranscodeDecisionMaker", "table": "table2", "processStatus": "Queued"}})
     );
+    assert_eq!(
+        e.body(1).await,
+        json!({"data": {"dbID": "lib1", "mode": "HealthCheck", "table": "table5", "processStatus": "Queued"}})
+    );
+}
+
+#[tokio::test]
+async fn requeue_files_rejects_an_unknown_mode_before_any_request() {
+    let e = default_env(register).await;
+    let res = e
+        .call(
+            "requeue_files",
+            json!({"library_id": "lib1", "table": "table2", "mode": "transcode", "process_status": "Queued"}),
+        )
+        .await;
+    assert!(res.is_error);
+    assert_eq!(e.count().await, 0);
 }
 
 #[tokio::test]
