@@ -121,11 +121,11 @@ pub fn register(r: &mut Registry) {
 
     r.tool(
         "requeue_files",
-        "Requeue every file of a library for transcoding or health checking (POST /api/v2/set-all-status). Tdarr's file tables are table1 transcode queue, table2 transcode success, table3 transcode error, table4 health check queue, table5 health check success, table6 health check error — requeueing from table2 back to the transcode queue re-runs the whole library.",
+        "Requeue every file of a library for transcoding or health checking (POST /api/v2/set-all-status). Tdarr's file tables are table1 transcode queue, table2 transcode success, table3 transcode error, table4 health check queue, table5 health check success, table6 health check error. The endpoint requires a table but does not limit the files to it: naming an error or success table still re-runs the whole library. To requeue only some files, use bulk_update_files.",
         object(vec![
             ("library_id", library_arg()),
-            ("table", string().describe("Source table, e.g. 'table2' for previously transcoded files")),
-            ("mode", string().describe("Requeue mode as used by the Tdarr UI, e.g. 'transcode' or 'health'")),
+            ("table", string().describe("Table name the endpoint requires, e.g. 'table2'; it does not narrow which files are requeued")),
+            ("mode", string_enum(&["TranscodeDecisionMaker", "HealthCheck"]).describe("'TranscodeDecisionMaker' requeues for transcoding, 'HealthCheck' for health checking")),
             ("process_status", string().describe("Status to set on the files, e.g. 'Queued' to put them back in the queue")),
         ]),
         Ann::Idempotent,
